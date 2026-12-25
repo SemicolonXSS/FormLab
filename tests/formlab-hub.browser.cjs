@@ -45,6 +45,16 @@ const server=http.createServer((req,res)=>{
    assert.equal(await page.locator('#visitor-live').textContent(),'1명');
    if(width===320)assert.match(await page.locator('#visitor-source').textContent(),/지연/);
    assert.equal(await page.locator('.catalog-thumb:visible').count(),43);
+   const parking=page.locator('.catalog-item').filter({has:page.locator('.catalog-card[href$="/parking.html"]')});
+   const grid=page.locator('.catalog-item').filter({has:page.locator('.catalog-card[href$="/grid.html"]')});
+   assert.equal(await parking.locator('progress.quality-track').getAttribute('max'),'10');
+   assert.equal(await parking.locator('progress.quality-track').evaluate(p=>p.value),8.5);
+   assert.match(await parking.locator('.quality-head').textContent(),/8\.50\/10/);
+   assert.match(await parking.locator('.quality-note').textContent(),/14% · 실행 미검증/);
+   assert.equal(await grid.locator('progress.quality-track').count(),0);
+   assert.match(await grid.locator('.quality-card').textContent(),/평가 대기.*점수 없음/);
+   const expected=await page.evaluate(()=>[...document.querySelectorAll('.catalog-item')].every(item=>{const url=item.querySelector('.catalog-card').href,p=window.FormLabRank.project(url),fw=p?window.FormLabRank.fwes(p.name):null,bar=item.querySelector('progress.quality-track');return fw==null?!bar:bar?.value===fw&&bar?.max===10}));assert.ok(expected,'every progress bar uses exact FWES metadata, pending is not zero');
+
    assert.equal(await page.locator('[data-view="home"]').getAttribute('aria-pressed'),'true');
    const layout=()=>page.locator('html').getAttribute('data-layout');
    const columns=()=>page.locator('#catalog').evaluate(n=>getComputedStyle(n).gridTemplateColumns.split(' ').length);
@@ -61,7 +71,7 @@ const server=http.createServer((req,res)=>{
    assert.equal(await page.locator('#search').inputValue(),'주차');assert.equal(await page.locator('.catalog-card:visible').count(),1);await assertNoOverflow();
    await page.reload({waitUntil:'networkidle'});assert.equal(await layout(),'list');assert.equal(await columns(),1);assert.equal(await page.locator('.featured-card').first().evaluate(n=>getComputedStyle(n).display),'flex');
    await page.locator('.catalog-item:visible').first().locator('.rank-info').click();assert.equal(await page.locator('#rank-dialog').isVisible(),true);await page.locator('#rank-dialog button').click();
-   await assertNoOverflow();if(process.env.FORMLAB_SCREENSHOTS){await page.locator('#browse').scrollIntoViewIfNeeded();await page.screenshot({path:'/tmp/formlab-list-'+width+'.png'})}
+   assert.equal(await parking.locator('progress.quality-track').evaluate(p=>p.value),8.5);await assertNoOverflow();if(process.env.FORMLAB_SCREENSHOTS){await page.locator('#browse').scrollIntoViewIfNeeded();await page.screenshot({path:'/tmp/formlab-list-'+width+'.png'})}
    await openSettings();assert.equal(await page.locator('[name="hub-layout"][value="list"]').isChecked(),true);await page.locator('[name="hub-layout"][value="grid"]').check();await closeSettings();assert.equal(await columns(),width<=850?2:3);assert.equal(await layout(),'grid');await assertNoOverflow();
    if(process.env.FORMLAB_SCREENSHOTS){await page.locator('#browse').scrollIntoViewIfNeeded();await page.screenshot({path:'/tmp/formlab-grid-'+width+'.png'})}
    await page.reload({waitUntil:'networkidle'});assert.equal(await layout(),'grid');
@@ -114,7 +124,7 @@ const server=http.createServer((req,res)=>{
    await page.locator('.featured-card.parking').click();assert.equal(page.url(),'https://semicolonxss.github.io/Formwheel/parking.html');
    await page.goto(url);await page.locator('#collection').selectOption('recent');assert.equal(await page.locator('.catalog-card:visible').count(),1);await page.locator('[data-view="home"]').click();await page.locator('#random').click();await page.waitForURL(/semicolonxss.github.io\/Formwheel/);
    assert.ok(metrics.links.includes(page.url()));
-   await context.close();console.log('PASS FormLab Hub '+width+'px: grid/list settings, persistence, launch, categories, search, filters, all matching cards, public aggregate reads');
+   await context.close();console.log('PASS FormLab Hub '+width+'px: FWES bars, grid/list settings, persistence, launch, categories, search, filters, all matching cards, public aggregate reads');
   }
   const failed=await browser.newContext();
   await failed.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
