@@ -46,6 +46,26 @@ const server=http.createServer((req,res)=>{
    if(width===320)assert.match(await page.locator('#visitor-source').textContent(),/지연/);
    assert.equal(await page.locator('.catalog-thumb:visible').count(),12);
    assert.equal(await page.locator('[data-view="home"]').getAttribute('aria-pressed'),'true');
+   const layout=()=>page.locator('html').getAttribute('data-layout');
+   const columns=()=>page.locator('#catalog').evaluate(n=>getComputedStyle(n).gridTemplateColumns.split(' ').length);
+   const cardDirection=()=>page.locator('.catalog-card:visible').first().evaluate(n=>getComputedStyle(n).flexDirection);
+   const openSettings=()=>page.locator('#layout-settings').click();
+   const closeSettings=()=>page.locator('#layout-dialog .layout-done').click();
+   const assertNoOverflow=async()=>{const sizes=await page.evaluate(()=>({view:document.documentElement.clientWidth,page:document.documentElement.scrollWidth,actions:[...document.querySelectorAll('.catalog-item:not([hidden]) .card-actions')].map(x=>[x.clientWidth,x.scrollWidth])}));assert.ok(sizes.page<=sizes.view+1,JSON.stringify(sizes));assert.ok(sizes.actions.every(([a,b])=>b<=a+1),JSON.stringify(sizes))};
+   assert.equal(await layout(),'grid');assert.equal(await columns(),width<=850?2:3);assert.equal(await cardDirection(),'column');await assertNoOverflow();
+   // Changing the layout does not discard active search or catalog filters.
+   await page.locator('#search').fill('주차');await openSettings();assert.equal(await page.locator('#layout-dialog').isVisible(),true);
+   assert.equal(await page.locator('[name="hub-layout"][value="grid"]').isChecked(),true);
+   await page.locator('[name="hub-layout"][value="list"]').check();assert.equal(await layout(),'list');assert.equal(await columns(),1);assert.equal(await cardDirection(),'row');
+   await closeSettings();assert.equal(await page.locator('#layout-dialog').isVisible(),false);assert.equal(await page.locator('#layout-settings').evaluate(n=>n===document.activeElement),true);
+   assert.equal(await page.locator('#search').inputValue(),'주차');assert.equal(await page.locator('.catalog-card:visible').count(),1);await assertNoOverflow();
+   await page.reload({waitUntil:'networkidle'});assert.equal(await layout(),'list');assert.equal(await columns(),1);assert.equal(await page.locator('.featured-card').first().evaluate(n=>getComputedStyle(n).display),'flex');
+   await page.locator('.catalog-item:visible').first().locator('.rank-info').click();assert.equal(await page.locator('#rank-dialog').isVisible(),true);await page.locator('#rank-dialog button').click();
+   await assertNoOverflow();if(process.env.FORMLAB_SCREENSHOTS){await page.locator('#browse').scrollIntoViewIfNeeded();await page.screenshot({path:'/tmp/formlab-list-'+width+'.png'})}
+   await openSettings();assert.equal(await page.locator('[name="hub-layout"][value="list"]').isChecked(),true);await page.locator('[name="hub-layout"][value="grid"]').check();await closeSettings();assert.equal(await columns(),width<=850?2:3);assert.equal(await layout(),'grid');await assertNoOverflow();
+   if(process.env.FORMLAB_SCREENSHOTS){await page.locator('#browse').scrollIntoViewIfNeeded();await page.screenshot({path:'/tmp/formlab-grid-'+width+'.png'})}
+   await page.reload({waitUntil:'networkidle'});assert.equal(await layout(),'grid');
+
    if(width<700)assert.equal(await page.locator('.nav').evaluate(el=>getComputedStyle(el).position),'fixed');
    await page.locator('[data-view="game"]').click();
    assert.equal(await page.locator('#welcome').isVisible(),false);
@@ -94,7 +114,7 @@ const server=http.createServer((req,res)=>{
    await page.locator('.featured-card.parking').click();assert.equal(page.url(),'https://semicolonxss.github.io/Formwheel/parking.html');
    await page.goto(url);await page.locator('#collection').selectOption('recent');assert.equal(await page.locator('.catalog-card:visible').count(),1);await page.locator('[data-view="home"]').click();await page.locator('#random').click();await page.waitForURL(/semicolonxss.github.io\/Formwheel/);
    assert.ok(metrics.links.includes(page.url()));
-   await context.close();console.log('PASS FormLab Hub '+width+'px: launch, categories, search, filters, pagination, only public aggregate reads');
+   await context.close();console.log('PASS FormLab Hub '+width+'px: grid/list settings, persistence, launch, categories, search, filters, pagination, public aggregate reads');
   }
   const failed=await browser.newContext();
   await failed.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
@@ -103,7 +123,9 @@ const server=http.createServer((req,res)=>{
   assert.equal(await offline.locator('.featured-card:visible').count(),4);assert.equal(await offline.locator('#sort [value=rank]').isDisabled(),true);assert.match(await offline.locator('#rank-source').textContent(),/최신 집계 대기/);
   await failed.close();console.log('PASS failed count reads retain playable Hub');
   const c=await browser.newContext({javaScriptEnabled:false});const page=await c.newPage();await page.goto(url);
-  assert.equal(await page.locator('.catalog-card:visible').count(),73);await c.close();
+  assert.equal(await page.locator('.catalog-card:visible').count(),73);assert.equal(await page.locator('html').getAttribute('data-layout'),'grid');assert.equal(await page.locator('#layout-settings').isVisible(),false);await c.close();
   console.log('PASS no-JS catalog remains usable');
+  const blocked=await browser.newContext({viewport:{width:390,height:844}});await blocked.addInitScript(()=>{Storage.prototype.getItem=function(){throw Error('blocked')};Storage.prototype.setItem=function(){throw Error('blocked')}});await blocked.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());const bp=await blocked.newPage();await bp.goto(url,{waitUntil:'networkidle'});assert.equal(await bp.locator('html').getAttribute('data-layout'),'grid');await bp.locator('#layout-settings').click();await bp.locator('[name="hub-layout"][value="list"]').check();assert.equal(await bp.locator('html').getAttribute('data-layout'),'list');assert.match(await bp.locator('#layout-feedback').textContent(),/이번 방문에만/);await blocked.close();console.log('PASS storage blocked: layout still switches in session');
+
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());
