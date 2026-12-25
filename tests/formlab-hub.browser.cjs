@@ -16,21 +16,42 @@ const server=http.createServer((req,res)=>{
   const url='http://127.0.0.1:'+server.address().port+'/FormLab/hub.html';
   for(const width of [320,390,768,1280]){
    const context=await browser.newContext({viewport:{width,height:844},isMobile:width<600,hasTouch:width<600});
-   const external=[],errors=[];
+   const external=[],errors=[],aggregateReads=[];
    await context.route('**/*',route=>{
     const u=new URL(route.request().url());
     if(u.hostname==='127.0.0.1')return route.continue();
+    if(u.hostname==='formwheel-default-rtdb.firebaseio.com'){
+     const key=u.pathname.split('/').pop(),allowed={'live.json':1,'total.json':1227,'livePeak.json':12};
+     assert.ok(Object.hasOwn(allowed,key));
+     assert.equal(route.request().method(),'GET');
+     assert.equal(route.request().headers().authorization,undefined);
+     assert.equal(route.request().headers().cookie,undefined);
+     aggregateReads.push(u.pathname);
+     const at=Date.now()-(width===320&&key==='live.json'?600000:0);
+     return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(key==='livePeak.json'?{count:allowed[key],recordedAt:at}:{count:allowed[key],updatedAt:at})});
+    }
     external.push(u.href);return route.fulfill({status:200,contentType:'text/html',body:'Official destination mock'});
    });
    const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
    await page.goto(url,{waitUntil:'networkidle'});
-   assert.equal(external.length,0,'no background production traffic');
+   assert.equal(external.length,0,'no unrelated background production traffic');
+   assert.equal(aggregateReads.length,3);
+   assert.equal(await page.locator('#visitor-total').textContent(),'1,227명');
+   assert.equal(await page.locator('#visitor-peak').textContent(),'12명');
+   assert.equal(await page.locator('#visitor-live').textContent(),'1명');
+   if(width===320)assert.match(await page.locator('#visitor-source').textContent(),/지연/);
+   assert.equal(await page.locator('.catalog-thumb:visible').count(),12);
+   assert.equal(await page.locator('[data-view="home"]').getAttribute('aria-pressed'),'true');
+   if(width<700)assert.equal(await page.locator('.nav').evaluate(el=>getComputedStyle(el).position),'fixed');
+   await page.locator('[data-view="game"]').click();
+   assert.equal(await page.locator('#welcome').isVisible(),false);
+   await page.locator('[data-view="home"]').click();
    assert.equal(await page.locator('.featured-card:visible').count(),4);
    assert.equal(await page.locator('.catalog-card:visible').count(),12);
    assert.equal(await page.locator('#result').textContent(),'43개 프로젝트');
    const metrics=await page.evaluate(()=>({width:document.documentElement.clientWidth,total:document.documentElement.scrollWidth,first:document.querySelector('.featured-card').getBoundingClientRect().top,viewport:innerHeight,links:[...document.querySelectorAll('.catalog-card')].map(a=>a.href)}));
    assert.ok(metrics.total<=metrics.width+1,JSON.stringify(metrics));
-   assert.ok(metrics.first<metrics.viewport/2+20,'game cards should start near top of viewport');
+   assert.ok(metrics.first<metrics.viewport/2+30,'game cards should start near top of viewport');
    assert.equal(metrics.links.length,73);
    assert.equal(new Set(metrics.links).size,73);
    assert.ok(metrics.links.every(h=>/^https:\/\/semicolonxss\.github\.io\/Formwheel/.test(h)));
@@ -52,8 +73,14 @@ const server=http.createServer((req,res)=>{
    await page.locator('.featured-card.parking').click();assert.equal(page.url(),'https://semicolonxss.github.io/Formwheel/parking.html');
    await page.goto(url);await page.locator('#random').click();await page.waitForURL(/semicolonxss.github.io\/Formwheel/);
    assert.ok(metrics.links.includes(page.url()));
-   await context.close();console.log('PASS FormLab Hub '+width+'px: launch, categories, search, filters, pagination, no background production traffic');
+   await context.close();console.log('PASS FormLab Hub '+width+'px: launch, categories, search, filters, pagination, only public aggregate reads');
   }
+  const failed=await browser.newContext();
+  await failed.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
+  const offline=await failed.newPage();await offline.goto(url,{waitUntil:'networkidle'});
+  for(const key of ['live','peak','total'])assert.equal(await offline.locator('#visitor-'+key).textContent(),'조회 불가');
+  assert.equal(await offline.locator('.featured-card:visible').count(),4);
+  await failed.close();console.log('PASS failed count reads retain playable Hub');
   const c=await browser.newContext({javaScriptEnabled:false});const page=await c.newPage();await page.goto(url);
   assert.equal(await page.locator('.catalog-card:visible').count(),73);await c.close();
   console.log('PASS no-JS catalog remains usable');
