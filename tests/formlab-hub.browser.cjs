@@ -44,7 +44,7 @@ const server=http.createServer((req,res)=>{
    assert.equal(await page.locator('#visitor-peak').textContent(),'12명');
    assert.equal(await page.locator('#visitor-live').textContent(),'1명');
    if(width===320)assert.match(await page.locator('#visitor-source').textContent(),/지연/);
-   assert.equal(await page.locator('.catalog-thumb:visible').count(),12);
+   assert.equal(await page.locator('.catalog-thumb:visible').count(),43);
    assert.equal(await page.locator('[data-view="home"]').getAttribute('aria-pressed'),'true');
    const layout=()=>page.locator('html').getAttribute('data-layout');
    const columns=()=>page.locator('#catalog').evaluate(n=>getComputedStyle(n).gridTemplateColumns.split(' ').length);
@@ -71,7 +71,7 @@ const server=http.createServer((req,res)=>{
    assert.equal(await page.locator('#welcome').isVisible(),false);
    await page.locator('[data-view="home"]').click();
    assert.equal(await page.locator('.featured-card:visible').count(),4);
-   assert.equal(await page.locator('.catalog-card:visible').count(),12);
+   assert.equal(await page.locator('.catalog-card:visible').count(),43);
    assert.equal(await page.locator('#result').textContent(),'43개 프로젝트');
    const metrics=await page.evaluate(()=>({width:document.documentElement.clientWidth,total:document.documentElement.scrollWidth,first:document.querySelector('.featured-card').getBoundingClientRect().top,viewport:innerHeight,links:[...document.querySelectorAll('.catalog-card')].map(a=>a.href)}));
    assert.ok(metrics.total<=metrics.width+1,JSON.stringify(metrics));
@@ -97,16 +97,16 @@ const server=http.createServer((req,res)=>{
    await page.locator('[data-view="home"]').click();
    await page.locator('#difficulty').selectOption('어려움');assert.ok(await page.locator('.catalog-card:visible').count()>0);
    await page.locator('#difficulty').selectOption('all');
-   await page.locator('#more').click();assert.equal(await page.locator('.catalog-card:visible').count(),24);
+   assert.equal(await page.locator('.catalog-card:visible').count(),43);assert.equal(await page.locator('#more').count(),0);
    await page.locator('[data-mode="offline"]').click();
    assert.ok(await page.locator('.catalog-card:visible').count()>0);
    assert.equal(await page.locator('.catalog-card:visible:not([data-offline="offline"])').count(),0);
    await page.locator('[data-view="create"]').click();assert.equal(await page.locator('#event-panel').isVisible(),false);assert.equal(await page.locator('#daily-panel').isVisible(),false);
    assert.equal(await page.locator('#welcome').isVisible(),false);
    assert.equal(await page.locator('.catalog-card:visible').count(),7);
-   await page.locator('[data-view="tool"]').click();assert.equal(await page.locator('#result').textContent(),'21개 프로젝트');
+   await page.locator('[data-view="tool"]').click();assert.equal(await page.locator('#result').textContent(),'21개 프로젝트');assert.equal(await page.locator('.catalog-card:visible').count(),21);
    await page.locator('[data-view="event"]').click();assert.equal(await page.locator('#event-panel').isVisible(),true);assert.equal(await page.locator('#daily-panel').isVisible(),false);assert.equal(await page.locator('.catalog-card:visible').count(),4);
-   await page.locator('#search').fill('주차');assert.equal(await page.locator('.catalog-card:visible').count(),1);
+   await page.locator('#search').fill('Formwheel');const matches=await page.locator('.catalog-card').evaluateAll(cards=>cards.filter(c=>c.dataset.search.toLocaleLowerCase().includes('formwheel')).length);assert.ok(matches>12);assert.equal(await page.locator('.catalog-card:visible').count(),matches);await page.locator('#search').fill('주차');assert.equal(await page.locator('.catalog-card:visible').count(),1);
    assert.equal(await page.locator('.catalog-card:visible strong').textContent(),'FORM PARKING');
    await page.locator('#search').fill('unfindable-florb');assert.equal(await page.locator('#empty').isVisible(),true);
    await page.locator('#reset').click();assert.equal(await page.locator('#welcome').isVisible(),true);
@@ -114,7 +114,7 @@ const server=http.createServer((req,res)=>{
    await page.locator('.featured-card.parking').click();assert.equal(page.url(),'https://semicolonxss.github.io/Formwheel/parking.html');
    await page.goto(url);await page.locator('#collection').selectOption('recent');assert.equal(await page.locator('.catalog-card:visible').count(),1);await page.locator('[data-view="home"]').click();await page.locator('#random').click();await page.waitForURL(/semicolonxss.github.io\/Formwheel/);
    assert.ok(metrics.links.includes(page.url()));
-   await context.close();console.log('PASS FormLab Hub '+width+'px: grid/list settings, persistence, launch, categories, search, filters, pagination, public aggregate reads');
+   await context.close();console.log('PASS FormLab Hub '+width+'px: grid/list settings, persistence, launch, categories, search, filters, all matching cards, public aggregate reads');
   }
   const failed=await browser.newContext();
   await failed.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
