@@ -2,11 +2,11 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const {chromium}=require('playwright');
 const root=path.resolve(__dirname,'..');
-const allowed=new Set(['hub.html','assets/formwheel-favicon.svg']);
+const allowed=new Set(['hub.html','assets/formwheel-favicon.svg','formlab-hub.js','formlab-rank-model.js']);
 const server=http.createServer((req,res)=>{
  const file=new URL(req.url,'http://localhost').pathname.replace(/^\/FormLab\//,'');
  if(!allowed.has(file)){res.writeHead(404);return res.end()}
- res.setHeader('Content-Type',file.endsWith('.svg')?'image/svg+xml':'text/html; charset=utf-8');
+ res.setHeader('Content-Type',file.endsWith('.svg')?'image/svg+xml':file.endsWith('.js')?'application/javascript; charset=utf-8':'text/html; charset=utf-8');
  res.end(fs.readFileSync(path.join(root,file)));
 });
 (async()=>{
@@ -21,13 +21,14 @@ const server=http.createServer((req,res)=>{
     const u=new URL(route.request().url());
     if(u.hostname==='127.0.0.1')return route.continue();
     if(u.hostname==='formwheel-default-rtdb.firebaseio.com'){
-     const key=u.pathname.split('/').pop(),allowed={'live.json':1,'total.json':1227,'livePeak.json':12};
+     const key=u.pathname.split('/').pop(),allowed={'live.json':1,'total.json':1227,'livePeak.json':12,'formRank.json':true};
      assert.ok(Object.hasOwn(allowed,key));
      assert.equal(route.request().method(),'GET');
      assert.equal(route.request().headers().authorization,undefined);
      assert.equal(route.request().headers().cookie,undefined);
      aggregateReads.push(u.pathname);
      const at=Date.now()-(width===320&&key==='live.json'?600000:0);
+     if(key==='formRank.json'){const day=Math.floor((at+32400000)/86400000);return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({schema:2,updatedAt:at,league:{day,model:4,projects:{parking:{activityQualified:true,updatedAt:at-1000,points:{weekUsers:24,todayUsers:15,lifetime:5}}}},projects:{parking:{unique:80,visits:120}},picks:{day,ids:['grid','balance','wiki','paint'],totals:{grid:3,balance:2,wiki:2,paint:1}}})})}
      return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(key==='livePeak.json'?{count:allowed[key],recordedAt:at}:{count:allowed[key],updatedAt:at})});
     }
     external.push(u.href);return route.fulfill({status:200,contentType:'text/html',body:'Official destination mock'});
@@ -35,7 +36,10 @@ const server=http.createServer((req,res)=>{
    const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
    await page.goto(url,{waitUntil:'networkidle'});
    assert.equal(external.length,0,'no unrelated background production traffic');
-   assert.equal(aggregateReads.length,3);
+   assert.equal(aggregateReads.length,4);
+   assert.equal(await page.locator('#daily-list a').count(),4);
+   assert.match(await page.locator('#rank-source').textContent(),/모델 4/);
+   assert.equal(await page.locator('#goal-progress').getAttribute('value'),'1227');
    assert.equal(await page.locator('#visitor-total').textContent(),'1,227명');
    assert.equal(await page.locator('#visitor-peak').textContent(),'12명');
    assert.equal(await page.locator('#visitor-live').textContent(),'1명');
@@ -56,22 +60,39 @@ const server=http.createServer((req,res)=>{
    assert.equal(new Set(metrics.links).size,73);
    assert.ok(metrics.links.every(h=>/^https:\/\/semicolonxss\.github\.io\/Formwheel/.test(h)));
    if(process.env.FORMLAB_SCREENSHOTS)await page.screenshot({path:'/tmp/formlab-'+width+'.png',fullPage:false});
+   await page.locator('#sort').selectOption('rank');
+   assert.equal(await page.locator('.catalog-card:visible').first().locator('strong').textContent(),'FORM PARKING');
+   const rank=page.locator('.catalog-item:visible').first().locator('.rank-info');
+   assert.match(await rank.textContent(),/FormRank 1[3456]\d점/);
+   await rank.click();assert.equal(await page.locator('#rank-dialog').isVisible(),true);
+   assert.match(await page.locator('#dialog-body').textContent(),/최근 7일 이용자/);
+   assert.match(await page.locator('#dialog-body').textContent(),/80명/);
+   assert.match(await page.locator('#dialog-body').textContent(),/14%/);
+   await page.locator('#rank-dialog button').click();assert.equal(await page.locator('#rank-dialog').isVisible(),false);
+   assert.equal(await rank.evaluate(e=>e===document.activeElement),true);
+   await page.locator('.catalog-item:visible').first().locator('.favorite').click();
+   await page.locator('#collection').selectOption('favorite');assert.equal(await page.locator('.catalog-card:visible').count(),1);
+   await page.reload({waitUntil:'networkidle'});await page.locator('#collection').selectOption('favorite');assert.equal(await page.locator('.catalog-card:visible').count(),1);
+   assert.equal(await page.locator('.catalog-item:visible .favorite').getAttribute('aria-pressed'),'true');
+   await page.locator('[data-view="home"]').click();
+   await page.locator('#difficulty').selectOption('어려움');assert.ok(await page.locator('.catalog-card:visible').count()>0);
+   await page.locator('#difficulty').selectOption('all');
    await page.locator('#more').click();assert.equal(await page.locator('.catalog-card:visible').count(),24);
    await page.locator('[data-mode="offline"]').click();
    assert.ok(await page.locator('.catalog-card:visible').count()>0);
    assert.equal(await page.locator('.catalog-card:visible:not([data-offline="offline"])').count(),0);
-   await page.locator('[data-view="create"]').click();
+   await page.locator('[data-view="create"]').click();assert.equal(await page.locator('#event-panel').isVisible(),false);assert.equal(await page.locator('#daily-panel').isVisible(),false);
    assert.equal(await page.locator('#welcome').isVisible(),false);
    assert.equal(await page.locator('.catalog-card:visible').count(),7);
    await page.locator('[data-view="tool"]').click();assert.equal(await page.locator('#result').textContent(),'21개 프로젝트');
-   await page.locator('[data-view="event"]').click();assert.equal(await page.locator('.catalog-card:visible').count(),4);
+   await page.locator('[data-view="event"]').click();assert.equal(await page.locator('#event-panel').isVisible(),true);assert.equal(await page.locator('#daily-panel').isVisible(),false);assert.equal(await page.locator('.catalog-card:visible').count(),4);
    await page.locator('#search').fill('주차');assert.equal(await page.locator('.catalog-card:visible').count(),1);
    assert.equal(await page.locator('.catalog-card:visible strong').textContent(),'FORM PARKING');
    await page.locator('#search').fill('unfindable-florb');assert.equal(await page.locator('#empty').isVisible(),true);
    await page.locator('#reset').click();assert.equal(await page.locator('#welcome').isVisible(),true);
    assert.deepEqual(errors,[]);assert.equal(external.length,0);
    await page.locator('.featured-card.parking').click();assert.equal(page.url(),'https://semicolonxss.github.io/Formwheel/parking.html');
-   await page.goto(url);await page.locator('#random').click();await page.waitForURL(/semicolonxss.github.io\/Formwheel/);
+   await page.goto(url);await page.locator('#collection').selectOption('recent');assert.equal(await page.locator('.catalog-card:visible').count(),1);await page.locator('[data-view="home"]').click();await page.locator('#random').click();await page.waitForURL(/semicolonxss.github.io\/Formwheel/);
    assert.ok(metrics.links.includes(page.url()));
    await context.close();console.log('PASS FormLab Hub '+width+'px: launch, categories, search, filters, pagination, only public aggregate reads');
   }
@@ -79,7 +100,7 @@ const server=http.createServer((req,res)=>{
   await failed.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
   const offline=await failed.newPage();await offline.goto(url,{waitUntil:'networkidle'});
   for(const key of ['live','peak','total'])assert.equal(await offline.locator('#visitor-'+key).textContent(),'조회 불가');
-  assert.equal(await offline.locator('.featured-card:visible').count(),4);
+  assert.equal(await offline.locator('.featured-card:visible').count(),4);assert.equal(await offline.locator('#sort [value=rank]').isDisabled(),true);assert.match(await offline.locator('#rank-source').textContent(),/최신 집계 대기/);
   await failed.close();console.log('PASS failed count reads retain playable Hub');
   const c=await browser.newContext({javaScriptEnabled:false});const page=await c.newPage();await page.goto(url);
   assert.equal(await page.locator('.catalog-card:visible').count(),73);await c.close();
