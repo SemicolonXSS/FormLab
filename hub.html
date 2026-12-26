@@ -5,6 +5,39 @@
 <meta name="robots" content="noindex,follow"><meta name="referrer" content="no-referrer">
 <link rel="icon" href="./assets/formwheel-favicon.svg">
 <script>document.documentElement.dataset.catalogBoot='true';try{if(localStorage.getItem('formlab-hub:layout')==='list')document.documentElement.dataset.layout='list'}catch{};document.addEventListener('DOMContentLoaded',()=>delete document.documentElement.dataset.catalogBoot,{once:true});</script>
+<script>
+/* Two-color appearance setting; applies before paint and never contacts a server. */
+(()=>{
+ 'use strict';
+ const root=document.documentElement,key='formlab-hub:theme',presets={mint:['#ffffff','#83cfb4'],pastel:['#fff5fa','#b7b0ef'],ocean:['#f3f9ff','#75b8f0'],peach:['#fff8ec','#f8ad87'],night:['#181e2d','#9bc8f4']};
+ const valid=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
+ const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+ const hex=a=>'#'+a.map(x=>Math.round(x).toString(16).padStart(2,'0')).join('');
+ const mix=(a,b,t)=>hex(rgb(a).map((v,i)=>v*(1-t)+rgb(b)[i]*t));
+ const lum=h=>rgb(h).map(v=>{v/=255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4)}).reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0);
+ const contrast=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
+ const foreground=bg=>contrast(bg,'#000000')>=contrast(bg,'#ffffff')?'#000000':'#ffffff';
+ function towards(start,end,accept){for(let i=0;i<=100;i++){const c=mix(start,end,i/100);if(accept(c))return c}return end}
+ function read(){try{const v=JSON.parse(localStorage.getItem(key)||'null');if(v&&valid(v.c1)&&valid(v.c2))return {c1:v.c1.toLowerCase(),c2:v.c2.toLowerCase()}}catch{}return {c1:presets.mint[0],c2:presets.mint[1]}}
+ let state=read(),storage=true;
+ function apply(){
+  const {c1,c2}=state,ink=foreground(c1),dark=ink==='#ffffff';
+  const shade=t=>towards(mix(c1,c2,t),c1,c=>contrast(ink,c)>=4.5);
+  const bg=shade(.04),soft=shade(.09),selected=shade(.18),surfaces=[c1,bg,soft,selected];
+  const readable=c=>surfaces.every(s=>contrast(c,s)>=4.5);
+  const accent=towards(c2,ink,readable),muted=towards(mix(ink,c1,.36),ink,readable),negative=towards(dark?'#ffb4b4':'#922525',ink,readable);
+  const colors={'color-1':c1,'color-2':c2,bg,panel:c1,ink,muted,line:mix(c1,ink,.22),mint:selected,accent,soft,'accent-on':foreground(accent),'accent-hover':towards(mix(accent,ink,.18),ink,readable),'negative':negative};
+  for(const [name,value] of Object.entries(colors))root.style.setProperty('--'+name,value);
+  root.style.colorScheme=dark?'dark':'light';
+  root.dataset.theme=Object.keys(presets).find(k=>presets[k][0]===c1&&presets[k][1]===c2)||'custom';
+ }
+ function sync(){const c1=document.getElementById('theme-color-1'),c2=document.getElementById('theme-color-2');if(!c1)return;c1.value=state.c1;c2.value=state.c2;document.querySelectorAll('[data-theme-choice]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.themeChoice===root.dataset.theme)));document.getElementById('theme-feedback').textContent=storage?'이 브라우저에 저장됩니다.':'저장할 수 없어 이번 방문에만 적용됩니다.'}
+ function set(c1,c2){if(!valid(c1)||!valid(c2))return;state={c1:c1.toLowerCase(),c2:c2.toLowerCase()};apply();try{localStorage.setItem(key,JSON.stringify(state));storage=true}catch{storage=false}sync()}
+ apply();
+ try{localStorage.getItem(key)}catch{storage=false}
+ document.addEventListener('DOMContentLoaded',()=>{sync();document.querySelectorAll('[data-theme-choice]').forEach(b=>b.addEventListener('click',()=>set(...presets[b.dataset.themeChoice])));document.getElementById('theme-color-1').addEventListener('input',e=>set(e.target.value,state.c2));document.getElementById('theme-color-2').addEventListener('input',e=>set(state.c1,e.target.value));window.addEventListener('storage',e=>{if(e.key===key||e.key===null){state=read();apply();sync()}})},{once:true});
+})();
+</script>
 <link rel="preload" href="./formlab-rank-model.js" as="script">
 <link rel="preload" href="./formlab-hub.js?v=20261226-stable-layout" as="script">
 <style>
@@ -104,6 +137,31 @@ html[data-catalog-boot="true"] .catalog-item[data-category]:not([data-category="
  .daily-grid{min-block-size:136px;grid-auto-rows:minmax(64px,auto)}
  .daily-grid:empty::before{min-block-size:136px}
 }
+/* Two-color palette: preserve project artwork and warning colors. */
+:root{--color-1:#ffffff;--color-2:#83cfb4;--accent-on:#fff;--accent-hover:#105b49;--negative:#922525}
+header,.skip,.featured-card,.catalog-card,.visitor-strip,.footer-links a,.layout-preview{background:var(--panel)}
+.nav button[aria-pressed=true],.filters button[aria-pressed=true]{background:var(--mint);border-color:var(--accent);color:var(--accent)}
+.nav button:hover,.filters button:hover,.featured-card:hover,.catalog-card:hover,.daily-grid a:hover,.quick-grid a:hover,.header-actions #layout-settings:hover{border-color:var(--accent)}
+.intro{background:linear-gradient(115deg,var(--mint),var(--soft));border-color:var(--line)}
+.random{background:var(--accent);color:var(--accent-on);box-shadow:0 3px 0 var(--line)}
+.random:hover{background:var(--accent-hover);color:var(--accent-on)}
+.feature-play{background:#fffefb;color:#165e4c}
+.catalog-card:hover{background:var(--soft)}
+.visitor-dot,.layout-preview i{background:var(--accent)}
+button:focus-visible,a:focus-visible,input:focus-visible{outline-color:var(--accent)}
+.layout-done{color:var(--accent-on);background:var(--accent);border-color:var(--accent)}
+.rank-parts .negative{color:var(--negative)}
+.quality-track::-webkit-progress-bar{background:var(--soft)}
+.quality-track::-webkit-progress-value{background:var(--accent)}
+.quality-track::-moz-progress-bar{background:var(--accent)}
+.quality-pending{border-color:var(--line)}
+@media(max-width:700px){.nav{background:var(--panel)}}
+.theme-options{border:0;margin:14px 0;padding:0;min-width:0}.theme-options legend{font-size:14px;font-weight:800;margin-bottom:8px}
+.theme-presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.theme-presets button{min-width:0;min-height:44px;display:flex;align-items:center;gap:7px;padding:6px 8px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink);font-size:12px;font-weight:700;text-align:left}
+.theme-presets button[aria-pressed=true]{border-color:var(--accent);outline:1px solid var(--accent);background:var(--mint);color:var(--accent)}
+.theme-swatches{display:inline-flex;flex:none;border:1px solid #999;border-radius:5px;overflow:hidden}.theme-swatches i{display:block;width:12px;height:20px;background:var(--swatch)}
+.theme-custom{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}.theme-custom label{display:grid;gap:4px;min-width:0;color:var(--ink);font-size:12px;font-weight:700}.theme-custom input{width:100%;min-height:44px;cursor:pointer;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:4px}
 </style>
 <noscript><style>#layout-settings,#discovery,#browse-extras,#rank-source,#filters,#random,.card-actions{display:none!important}</style></noscript>
 </head><body>
@@ -196,7 +254,7 @@ html[data-catalog-boot="true"] .catalog-item[data-category]:not([data-category="
 <div class="catalog-item" data-category="event"><a class="catalog-card" href="https://semicolonxss.github.io/Formwheel/rewind.html?year=2026" referrerpolicy="no-referrer" data-category="event" data-mode="solo" data-offline="online" data-search="FORM REWIND 2026 연말 결산 rewind 2026" data-event="true"><span class="catalog-thumb" aria-hidden="true"><span class="thumb-icon">🎉</span><span class="thumb-name">FORM REWIND 2026</span></span><span class="card-copy"><strong>FORM REWIND 2026</strong><span class="meta">시즌 이벤트</span><span class="desc">올해의 Formwheel, 함께 돌아보기.</span></span><span class="card-arrow" aria-hidden="true">↗</span></a><div class="card-actions"><button class="rank-info" type="button" aria-haspopup="dialog" aria-label="FORM REWIND 2026 상세 정보 · 상세 보기">상세 정보</button><button class="favorite" type="button" aria-label="FORM REWIND 2026 즐겨찾기" aria-pressed="false">☆</button><div class="quality-card" data-status="pending"><div class="quality-head"><span>FWES</span><strong>평가 대상 아님</strong></div><span class="quality-track quality-pending" aria-hidden="true"></span><small class="quality-note">정식 FWES 목록 외</small></div></div></div>
 </div><div class="empty" id="empty" hidden>일치하는 프로젝트가 없어요.<br><button type="button" id="reset">검색·필터 초기화</button></div></section>
 <dialog id="rank-dialog" class="rank-dialog" aria-labelledby="dialog-title"><div id="dialog-body"></div></dialog>
-<dialog id="layout-dialog" class="rank-dialog layout-dialog" aria-labelledby="layout-title"><form method="dialog"><div class="dialog-header"><div><p class="eyebrow">HUB SETTINGS</p><h2 id="layout-title">설정</h2></div><button type="submit" aria-label="설정 닫기">×</button></div></form><fieldset class="layout-options"><legend>프로젝트 보기 방식</legend><label class="layout-choice"><input type="radio" name="hub-layout" value="grid" checked><span class="layout-preview preview-grid" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span><strong>그리드형 <small>기본</small></strong><span>썸네일로 한눈에 살펴보기</span></span></label><label class="layout-choice"><input type="radio" name="hub-layout" value="list"><span class="layout-preview preview-list" aria-hidden="true"><i></i><i></i><i></i></span><span><strong>리스트형</strong><span>한 줄씩 설명과 정보를 자세히 보기</span></span></label></fieldset><p class="small-note" id="layout-feedback" role="status">그리드형 적용 중 · 이 브라우저에 저장됩니다.</p><form method="dialog"><button class="simple-link layout-done" type="submit">완료</button></form></dialog>
+<dialog id="layout-dialog" class="rank-dialog layout-dialog" aria-labelledby="layout-title"><form method="dialog"><div class="dialog-header"><div><p class="eyebrow">HUB SETTINGS</p><h2 id="layout-title">설정</h2></div><button type="submit" aria-label="설정 닫기">×</button></div></form><fieldset class="layout-options"><legend>프로젝트 보기 방식</legend><label class="layout-choice"><input type="radio" name="hub-layout" value="grid" checked><span class="layout-preview preview-grid" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span><strong>그리드형 <small>기본</small></strong><span>썸네일로 한눈에 살펴보기</span></span></label><label class="layout-choice"><input type="radio" name="hub-layout" value="list"><span class="layout-preview preview-list" aria-hidden="true"><i></i><i></i><i></i></span><span><strong>리스트형</strong><span>한 줄씩 설명과 정보를 자세히 보기</span></span></label></fieldset><p class="small-note" id="layout-feedback" role="status">그리드형 적용 중 · 이 브라우저에 저장됩니다.</p><fieldset class="theme-options"><legend>테마 · 색 1 / 색 2</legend><div class="theme-presets"><button type="button" data-theme-choice="mint" aria-pressed="true"><span class="theme-swatches" aria-hidden="true"><i style="--swatch:#ffffff"></i><i style="--swatch:#83cfb4"></i></span>화이트 · 민트</button><button type="button" data-theme-choice="pastel" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"><i style="--swatch:#fff5fa"></i><i style="--swatch:#b7b0ef"></i></span>Pastel</button><button type="button" data-theme-choice="ocean" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"><i style="--swatch:#f3f9ff"></i><i style="--swatch:#75b8f0"></i></span>Ocean</button><button type="button" data-theme-choice="peach" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"><i style="--swatch:#fff8ec"></i><i style="--swatch:#f8ad87"></i></span>Peach</button><button type="button" data-theme-choice="night" aria-pressed="false"><span class="theme-swatches" aria-hidden="true"><i style="--swatch:#181e2d"></i><i style="--swatch:#9bc8f4"></i></span>Night</button></div><div class="theme-custom"><label for="theme-color-1">색 1 · 배경<input type="color" id="theme-color-1" value="#ffffff"></label><label for="theme-color-2">색 2 · 포인트<input type="color" id="theme-color-2" value="#83cfb4"></label></div><p class="small-note">글자와 버튼은 읽기 쉽도록 자동으로 대비를 맞춥니다.</p><p class="small-note" id="theme-feedback" role="status">이 브라우저에 저장됩니다.</p></fieldset><form method="dialog"><button class="simple-link layout-done" type="submit">완료</button></form></dialog>
 <noscript><p>JavaScript가 꺼져 있어 전체 프로젝트를 표시합니다. 각 카드는 바로 열 수 있습니다.</p></noscript></main>
 <footer><p><b>FormLab · HUB 실험</b> · 즐기고, 만들고, 발견하다.</p><div class="footer-links"><a href="https://semicolonxss.github.io/Formwheel/">정식 HUB</a><a href="https://semicolonxss.github.io/Formwheel/id-center.html">ID 센터</a><a href="https://semicolonxss.github.io/Formwheel/feedback.html">개선점 제출</a><a href="https://semicolonxss.github.io/Formwheel/more.html">더보기 · Wiki</a><a href="https://semicolonxss.github.io/Formwheel/about.html">Formwheel 소개</a><a href="https://semicolonxss.github.io/Formwheel/privacy.html">개인정보 안내</a><a href="./index.html">실험실</a></div><p>게임은 정식 프로젝트에서 실행됩니다. 실험실은 공개 방문·FormRank 집계만 조회하며 로그인, 집계 기록, 운영 데이터 쓰기를 하지 않습니다. 보기 방식과 보관함은 이 기기에만 저장됩니다.</p></footer>
 <script defer src="./formlab-rank-model.js"></script><script defer src="./formlab-hub.js?v=20261226-stable-layout"></script><script>
