@@ -4,7 +4,8 @@
  const $=id=>document.getElementById(id),model=window.FormLabRank,cards=[...document.querySelectorAll('.catalog-card')],views=[...document.querySelectorAll('[data-view]')],modes=[...document.querySelectorAll('#filters [data-mode]')],search=$('search');
  const labels={home:'모든 게임',game:'모든 게임',create:'창작 프로젝트',tool:'도구',event:'이벤트'},map=new Map(cards.map(c=>[c.href,c]));
  const state={view:'home',mode:'all',sort:'default',difficulty:'all',collection:'all'};
- let ranking={rows:new Map(),picks:[],fresh:false,at:null},rankLoaded=false,rankFailed=false,trigger=null;
+ let ranking={rows:new Map(),picks:[],fresh:false,at:null},rankLoaded=false,rankFailed=false,trigger=null,dailySignature='';
+ const rankViews=new Map();
  function getLocal(key){try{const v=JSON.parse(localStorage.getItem('formlab-hub:'+key)||'[]');return Array.isArray(v)?[...new Set(v.filter(x=>typeof x==='string'&&map.has(x)))].slice(0,73):[]}catch{return []}}
  function saveLocal(key,value){try{localStorage.setItem('formlab-hub:'+key,JSON.stringify(value))}catch{/* usable in-memory */}}
  let favorites=getLocal('favorites'),recent=getLocal('recent');
@@ -26,8 +27,8 @@
   $('rank-source').textContent=ranking.fresh?'FORM RANK · 정식 모델 '+ranking.model+' · '+t+' KST · HUB 전체 기준 · 카탈로그 스냅샷'+(rankFailed?' · 갱신 지연':''):'FORM RANK · '+(rankLoaded?'최신 집계 대기 (점수 미표시)':'정식 공개 집계 확인 중…');
   $('sort').querySelector('[value="rank"]').disabled=!ranking.fresh;
   const rankSort=state.sort==='rank';if(!ranking.fresh&&rankSort){state.sort='default';$('sort').value='default'}
-  for(const card of cards){const row=score(card.href),button=card.parentElement.querySelector('.rank-info');if(row||info(card.href)){button.replaceChildren(el('span','rank-label','FormRank '),el('span','rank-value',row?fmt(row.score)+'점':'· 대기'))}else button.textContent='상세 정보';button.setAttribute('aria-label',card.querySelector('strong').textContent+' '+button.textContent+' · 상세 보기')}
-  const daily=$('daily-list');daily.replaceChildren(...ranking.picks.map(p=>miniLink(p.project.url,p.slot+'픽 · +'+p.bonus+'점')).filter(Boolean));
+  for(const [url,view] of rankViews){const row=score(url),value=row?fmt(row.score)+'점':'· 대기';if(view.value&&view.value.textContent!==value){view.value.textContent=value;view.button.setAttribute('aria-label',view.name+' FormRank '+value+' · 상세 보기')}}
+  const signature=ranking.picks.map(p=>p.project.url+':'+p.slot+':'+p.bonus).join('|');if(signature!==dailySignature){dailySignature=signature;$('daily-list').replaceChildren(...ranking.picks.map(p=>miniLink(p.project.url,p.slot+'픽 · +'+p.bonus+'점')).filter(Boolean))}
   $('daily-status').textContent=ranking.picks.length===4?'정식 공개 추천 · 매일 00:00 KST':rankLoaded?'오늘의 공개 추천 집계 대기 · 점수는 임의로 만들지 않아요.':'정식 HUB 공개 추천 확인 중…';
   if(rankSort)sync();
  }
@@ -52,19 +53,35 @@
   else{const track=el('span','quality-track quality-pending');track.setAttribute('aria-hidden','true');quality.append(track,el('small','quality-note',project?'점수 없음 · 실행 미검증':'정식 FWES 목록 외'));quality.dataset.status='pending'}
   return quality;
  }
- for(const card of cards){const wrap=el('div','catalog-item');card.before(wrap);wrap.append(card);const actions=el('div','card-actions'),rank=el('button','rank-info','FormRank · 대기'),star=el('button','favorite',favorites.includes(card.href)?'★':'☆');rank.type=star.type='button';rank.setAttribute('aria-haspopup','dialog');rank.addEventListener('click',()=>showRank(card,rank));star.setAttribute('aria-label',card.querySelector('strong').textContent+' 즐겨찾기');star.setAttribute('aria-pressed',String(favorites.includes(card.href)));star.addEventListener('click',()=>favorite(card.href,star));const p=info(card.href);actions.append(rank,star,qualityCard(p));wrap.append(actions)}
+ // Hydrate the static catalog when present. Fallback builds actions if a later
+ // catalog snapshot contains bare links instead of pre-rendered item wrappers.
+ for(const card of cards){
+  const p=info(card.href),name=card.querySelector('strong').textContent;
+  let wrap=card.closest('.catalog-item'),rank=wrap?.querySelector('.rank-info'),star=wrap?.querySelector('.favorite');
+  if(!wrap||!rank||!star){
+   if(!wrap){wrap=el('div','catalog-item');wrap.dataset.category=card.dataset.category;card.before(wrap);wrap.append(card)}
+   wrap.querySelector('.card-actions')?.remove();
+   const actions=el('div','card-actions');rank=el('button','rank-info');star=el('button','favorite');rank.type=star.type='button';rank.setAttribute('aria-haspopup','dialog');
+   if(p)rank.append(el('span','rank-label','FormRank '),el('span','rank-value','· 대기'));else rank.textContent='상세 정보';
+   rank.setAttribute('aria-label',name+' '+rank.textContent+' · 상세 보기');
+   star.setAttribute('aria-label',name+' 즐겨찾기');actions.append(rank,star,qualityCard(p));wrap.append(actions);
+  }
+  const isFavorite=favorites.includes(card.href);star.textContent=isFavorite?'★':'☆';star.setAttribute('aria-pressed',String(isFavorite));
+  rank.addEventListener('click',()=>showRank(card,rank));star.addEventListener('click',()=>favorite(card.href,star));
+  rankViews.set(card.href,{button:rank,value:rank.querySelector('.rank-value'),name});
+ }
  function sync(){const {view,mode,sort,difficulty,collection}=state,q=search.value.trim().toLocaleLowerCase(),query=q.split(/\s+/).filter(Boolean);$('welcome').hidden=!!q||view!=='home';$('discovery').hidden=!!q||!['home','event'].includes(view);$('daily-panel').hidden=view!=='home';$('event-panel').hidden=!['home','event'].includes(view);$('filters').hidden=!!q||!['home','game'].includes(view);$('clear-search').hidden=!q;$('browse-title').textContent=q?'검색 결과':collection==='favorite'?'즐겨찾기':collection==='recent'?'최근 연 프로젝트':labels[view];views.forEach(b=>b.setAttribute('aria-pressed',String(!q&&b.dataset.view===view)));modes.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
   let matched=cards.filter(c=>{const d=c.dataset;if(collection==='favorite'&&!favorites.includes(c.href)||collection==='recent'&&!recent.includes(c.href))return false;if(difficulty!=='all'&&info(c.href)?.difficulty!==difficulty)return false;if(q)return query.every(t=>d.search.toLocaleLowerCase().includes(t));if(collection!=='all')return true;if(view==='event')return d.event==='true';if(d.category!==(view==='home'?'game':view))return false;return mode==='all'||!['home','game'].includes(view)||(mode==='offline'?d.offline==='offline':d.mode===mode||d.mode==='both')});
   if(sort==='rank')matched.sort((a,b)=>(score(a.href)?.displayOrder??Infinity)-(score(b.href)?.displayOrder??Infinity));else if(sort==='name')matched.sort((a,b)=>a.querySelector('strong').textContent.localeCompare(b.querySelector('strong').textContent,'ko'));else if(sort==='new')matched.sort((a,b)=>(Date.parse(info(b.href)?.addedAt)||0)-(Date.parse(info(a.href)?.addedAt)||0));else if(collection==='recent')matched.sort((a,b)=>recent.indexOf(a.href)-recent.indexOf(b.href));
   const set=new Set(matched),catalog=$('catalog');for(const c of cards)c.parentElement.hidden=!set.has(c);
   // Keep every match in the list. Only move nodes whose order actually changes.
-  let cursor=catalog.firstElementChild;for(const c of matched){const item=c.parentElement;if(item===cursor)cursor=cursor.nextElementSibling;else catalog.insertBefore(item,cursor)}
+  const visible=[...catalog.children].filter(item=>!item.hidden);if(matched.some((c,i)=>c.parentElement!==visible[i])){const fragment=document.createDocumentFragment();for(const c of matched)fragment.append(c.parentElement);catalog.prepend(fragment)}
   $('result').textContent=matched.length+'개 프로젝트';$('empty').hidden=matched.length!==0;shelf();
  }
  function reset(v='home'){Object.assign(state,{view:v,mode:'all',sort:'default',difficulty:'all',collection:'all'});for(const id of ['sort','difficulty','collection'])$(id).value=state[id];search.value='';sync();window.scrollTo(0,0)}
  views.forEach(b=>b.addEventListener('click',()=>reset(b.dataset.view)));modes.forEach(b=>b.addEventListener('click',()=>{state.mode=b.dataset.mode;sync()}));for(const id of ['sort','difficulty','collection'])$(id).addEventListener('change',()=>{state[id]=$(id).value;sync()});search.addEventListener('input',()=>{sync()});search.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.isComposing)return;const q=search.value.trim().toLocaleLowerCase();const exact=cards.filter(c=>c.querySelector('strong').textContent.toLocaleLowerCase()===q);if(exact.length===1){e.preventDefault();remember(exact[0].href);location.assign(exact[0].href)}});$('clear-search').addEventListener('click',()=>{search.value='';sync();search.focus()});$('reset').addEventListener('click',()=>reset());$('random').addEventListener('click',()=>{const pool=cards.filter(c=>c.dataset.category==='game'&&c.dataset.offline==='offline'&&c.dataset.mode!=='multi');if(pool.length){const url=pool[Math.floor(Math.random()*pool.length)].href;remember(url);location.assign(url)}});
  document.addEventListener('keydown',e=>{if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)&&!$('rank-dialog').open&&!layoutDialog.open){e.preventDefault();search.focus()}});
- $('browse-extras').hidden=false;$('rank-source').hidden=false;sync();renderRank();
+ $('browse-extras').hidden=false;$('rank-source').hidden=false;sync();delete document.documentElement.dataset.catalogBoot;renderRank();
  let snapshot=null,loading=false,lastTry=0;
  function reconcile(){ranking=model?.calculate(snapshot)||{rows:new Map(),picks:[],fresh:false,at:null};renderRank()}
  async function refreshRank(){if(loading||document.hidden||Date.now()-lastTry<30000)return;lastTry=Date.now();loading=true;const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);try{const res=await fetch('https://formwheel-default-rtdb.firebaseio.com/formwheelV2/publicVisitorCounts/formRank.json',{method:'GET',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',signal:controller.signal});if(!res.ok)throw Error('unavailable');const data=await res.json();if(!model?.validSnapshot(data,Date.now()))throw Error('invalid');snapshot=data;rankFailed=false}catch{rankFailed=true}finally{clearTimeout(timer);loading=false;rankLoaded=true;reconcile()}}

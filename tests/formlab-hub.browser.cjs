@@ -17,7 +17,8 @@ const server=http.createServer((req,res)=>{
   for(const width of [320,390,768,1280]){
    const context=await browser.newContext({viewport:{width,height:844},isMobile:width<600,hasTouch:width<600});
    const external=[],errors=[],aggregateReads=[];
-   await context.route('**/*',route=>{
+   await context.addInitScript(()=>{window.__formLabInitialShifts=[];if('PerformanceObserver' in window)new PerformanceObserver(list=>{for(const entry of list.getEntries())if(!entry.hadRecentInput)window.__formLabInitialShifts.push(entry.value)}).observe({type:'layout-shift',buffered:true})});
+   await context.route('**/*',async route=>{
     const u=new URL(route.request().url());
     if(u.hostname==='127.0.0.1')return route.continue();
     if(u.hostname==='formwheel-default-rtdb.firebaseio.com'){
@@ -27,6 +28,8 @@ const server=http.createServer((req,res)=>{
      assert.equal(route.request().headers().authorization,undefined);
      assert.equal(route.request().headers().cookie,undefined);
      aggregateReads.push(u.pathname);
+     // Slow first set of aggregates on purpose: space should already be reserved.
+     if(aggregateReads.length<=4)await new Promise(resolve=>setTimeout(resolve,800));
      const at=Date.now()-(width===320&&key==='live.json'?600000:0);
      if(key==='formRank.json'){const day=Math.floor((at+32400000)/86400000);return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({schema:2,updatedAt:at,league:{day,model:4,projects:{parking:{activityQualified:true,updatedAt:at-1000,points:{weekUsers:24,todayUsers:15,lifetime:5}}}},projects:{parking:{unique:80,visits:120}},picks:{day,ids:['grid','balance','wiki','paint'],totals:{grid:3,balance:2,wiki:2,paint:1}}})})}
      return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(key==='livePeak.json'?{count:allowed[key],recordedAt:at}:{count:allowed[key],updatedAt:at})});
@@ -37,6 +40,7 @@ const server=http.createServer((req,res)=>{
    await page.goto(url,{waitUntil:'networkidle'});
    assert.equal(external.length,0,'no unrelated background production traffic');
    assert.equal(aggregateReads.length,4);
+   assert.ok(await page.evaluate(()=>window.__formLabInitialShifts.reduce((total,value)=>total+value,0)<=0.02),'delayed counts/ranks must not cause appreciable initial layout shift');
    assert.equal(await page.locator('#daily-list a').count(),4);
    assert.match(await page.locator('#rank-source').textContent(),/모델 4/);
    assert.equal(await page.locator('#goal-progress').getAttribute('value'),'1227');
@@ -130,7 +134,7 @@ const server=http.createServer((req,res)=>{
   await failed.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
   const offline=await failed.newPage();await offline.goto(url,{waitUntil:'networkidle'});
   for(const key of ['live','peak','total'])assert.equal(await offline.locator('#visitor-'+key).textContent(),'조회 불가');
-  assert.equal(await offline.locator('.featured-card:visible').count(),4);assert.equal(await offline.locator('#sort [value=rank]').isDisabled(),true);assert.match(await offline.locator('#rank-source').textContent(),/최신 집계 대기/);
+  assert.equal(await offline.locator('.featured-card:visible').count(),4);assert.equal(await offline.locator('#sort [value=rank]').evaluate(option=>option.disabled),true);assert.match(await offline.locator('#rank-source').textContent(),/최신 집계 대기/);
   await failed.close();console.log('PASS failed count reads retain playable Hub');
   const c=await browser.newContext({javaScriptEnabled:false});const page=await c.newPage();await page.goto(url);
   assert.equal(await page.locator('.catalog-card:visible').count(),73);assert.equal(await page.locator('html').getAttribute('data-layout'),'grid');assert.equal(await page.locator('#layout-settings').isVisible(),false);await c.close();
